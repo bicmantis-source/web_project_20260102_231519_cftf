@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Monitor de Ejercicio</title>
+
+<style>
+body {
+    font-family: system-ui, sans-serif;
+    background: #0e0e11;
+    color: #fff;
+    margin: 0;
+    padding: 16px;
+}
+
+.container {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    max-width: 900px;
+    margin: auto;
+}
+
+@media (min-width: 700px) {
+    .container {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+.card {
+    background: #16161d;
+    padding: 16px;
+    border-radius: 14px;
+}
+
+h1, h2 { text-align: center; margin-top: 0; }
+
+input, button {
+    width: 100%;
+    margin-top: 10px;
+    padding: 12px;
+    border-radius: 8px;
+    border: none;
+    font-size: 1em;
+}
+
+input { background: #222; color: #fff; }
+button { background: #3b82f6; color: white; cursor: pointer; }
+button.secondary { background: #444; }
+button.off { background: #7f1e1e; }
+
+.calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.day {
+    background: #222;
+    border-radius: 6px;
+    padding: 8px;
+    text-align: center;
+    font-size: 0.85em;
+}
+.day.ok { background: #1e7f43; }
+.day.no { background: #7f1e1e; }
+.day.empty { background: transparent; }
+
+.notice {
+    font-size: 0.8em;
+    opacity: 0.8;
+    margin-top: 10px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<div class="card">
+<h1>🏋️ Ejercicio Diario</h1>
+
+<label>Hora del recordatorio</label>
+<input type="time" id="hora">
+<button onclick="guardarHora()">Guardar hora</button>
+
+<button id="vozBtn" onclick="toggleVoz()">🔊 Activar voz</button>
+<button onclick="activarNotificaciones()">🔔 Activar notificaciones</button>
+
+<button class="secondary" onclick="registrar(true)">✔️ Sí entrené</button>
+<button class="secondary" onclick="registrar(false)">❌ No entrené</button>
+
+<p class="notice">
+📱 Android: debes tocar la página al menos una vez para que la voz funcione.
+Las notificaciones solo funcionan si el navegador está abierto o la app está instalada como PWA.
+</p>
+</div>
+
+<div class="card">
+<h2 id="mes"></h2>
+<div class="calendar-grid" id="calendar"></div>
+</div>
+
+</div>
+
+<script>
+// ================= ESTADO =================
+let horaObjetivo = localStorage.getItem('hora') || '';
+let vozActiva = localStorage.getItem('vozActiva') === 'true';
+let alertadoHoy = localStorage.getItem('alertadoHoy') || '';
+let audioHabilitado = false;
+
+if (horaObjetivo) document.getElementById('hora').value = horaObjetivo;
+actualizarBotonVoz();
+
+// ================= AUDIO (ANDROID FRIENDLY) =================
+// Android BLOQUEA audio hasta interacción real del usuario
+document.addEventListener('touchstart', habilitarAudio, { once: true });
+document.addEventListener('click', habilitarAudio, { once: true });
+
+function habilitarAudio() {
+    const u = new SpeechSynthesisUtterance(' ');
+    u.lang = 'es-ES';
+    speechSynthesis.speak(u);
+    audioHabilitado = true;
+}
+
+function hablar() {
+    if (!vozActiva || !audioHabilitado) return;
+    const msg = new SpeechSynthesisUtterance('¿Ya entrenaste hoy?');
+    msg.lang = 'es-ES';
+    msg.rate = 1;
+    msg.pitch = 1.2;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(msg);
+}
+
+// ================= VOZ =================
+function toggleVoz() {
+    vozActiva = !vozActiva;
+    localStorage.setItem('vozActiva', vozActiva);
+    actualizarBotonVoz();
+}
+
+function actualizarBotonVoz() {
+    const b = document.getElementById('vozBtn');
+    if (vozActiva) {
+        b.textContent = '🔇 Desactivar voz';
+        b.classList.remove('off');
+    } else {
+        b.textContent = '🔊 Activar voz';
+        b.classList.add('off');
+    }
+}
+
+// ================= NOTIFICACIONES =================
+function activarNotificaciones() {
+    if (!('Notification' in window)) {
+        alert('Tu navegador no soporta notificaciones');
+        return;
+    }
+    Notification.requestPermission().then(p => {
+        alert('Permiso: ' + p);
+    });
+}
+
+function notificar() {
+    if (Notification.permission === 'granted') {
+        new Notification('Ejercicio diario', {
+            body: '¿Ya entrenaste hoy?'
+        });
+    }
+}
+
+// ================= HORA =================
+function guardarHora() {
+    horaObjetivo = document.getElementById('hora').value;
+    localStorage.setItem('hora', horaObjetivo);
+    alert('Hora guardada');
+}
+
+function revisarHora() {
+    if (!horaObjetivo) return;
+
+    const ahora = new Date();
+    const actual = ahora.toTimeString().slice(0,5);
+    const hoy = ahora.toDateString();
+
+    if (actual === horaObjetivo && alertadoHoy !== hoy) {
+        if (document.visibilityState === 'visible') {
+            hablar();
+        } else {
+            notificar();
+        }
+        localStorage.setItem('alertadoHoy', hoy);
+        alertadoHoy = hoy;
+    }
+}
+
+// Android es más estable con intervalos >5s
+setInterval(revisarHora, 15000);
+
+// ================= REGISTRO =================
+function registrar(entreno) {
+    const hoy = new Date().toDateString();
+    const data = JSON.parse(localStorage.getItem('stats') || '{}');
+    data[hoy] = entreno;
+    localStorage.setItem('stats', JSON.stringify(data));
+    renderCalendar();
+}
+
+// ================= CALENDARIO =================
+function renderCalendar() {
+    const grid = document.getElementById('calendar');
+    grid.innerHTML = '';
+
+    const now = new Date();
+    document.getElementById('mes').textContent = now.toLocaleDateString('es-ES', { month:'long', year:'numeric' });
+
+    const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).getDay();
+    const daysInMonth = new Date(now.getFullYear(), now.getMonth()+1, 0).getDate();
+    const data = JSON.parse(localStorage.getItem('stats') || '{}');
+
+    for (let i=0; i<firstDay; i++) grid.innerHTML += '<div class="day empty"></div>';
+
+    for (let d=1; d<=daysInMonth; d++) {
+        const fecha = new Date(now.getFullYear(), now.getMonth(), d).toDateString();
+        let clase = 'day';
+        let texto = d;
+        if (data[fecha] === true) { clase += ' ok'; texto = '✔️ '+d; }
+        if (data[fecha] === false) { clase += ' no'; texto = '❌ '+d; }
+        grid.innerHTML += `<div class="${clase}">${texto}</div>`;
+    }
+}
+
+renderCalendar();
+</script>
+
+</body>
+</html>
